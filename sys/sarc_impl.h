@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2018, Joyent, Inc.
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 #ifndef _SARC_IMPL_H
@@ -47,18 +48,29 @@ struct sarc {
 #define	SARC_LIST(_sarc, _lnk) \
 	(&(_sarc)->sarc_list[(_lnk)->sal_flags & SARC_LIST_MASK])
 
-#ifdef lint
-extern sarc_link_t *obj_to_link(sarc_t *, void *);
-extern void *link_to_obj(sarc_t *, sarc_link_t *);
-extern void *obj_to_tag(sarc_t *, void *);
-#else
-#define	obj_to_link(_s, _o)	\
-	((sarc_link_t *)(((char *)(_o)) + (_s)->sarc_link_off))
-#define	link_to_obj(_s, _l)	\
-	((void *)(((char *)(_l)) - (_s)->sarc_link_off))
-#define	obj_to_tag(_s, _o)	\
-	((void *)(((char *)(_o)) + (_s)->sarc_tag_off))
-#endif
+static inline sarc_link_t *
+obj_to_link(struct sarc *s, void *o)
+{
+	char *p = o;
+
+	return ((sarc_link_t *)p + s->sarc_link_off);
+}
+
+static inline void *
+link_to_obj(struct sarc *s, sarc_link_t *l)
+{
+	char *p = (char *)l;
+
+	return (p - s->sarc_link_off);
+}
+
+static inline void *
+obj_to_tag(struct sarc *s, void *o)
+{
+	char *p = o;
+
+	return (p + s->sarc_tag_off);
+}
 
 #ifdef __cplusplus
 }

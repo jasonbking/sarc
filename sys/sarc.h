@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2018, Joyent, Inc.
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 #ifndef _SARC_H
@@ -41,6 +42,10 @@
 #include <sys/list.h>
 #include <sys/types.h>
 
+#ifndef _KERNEL
+#include <stdbool.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -68,7 +73,7 @@ typedef struct sarc_ops {
 	uint64_t	(*sao_hash)(const void *);
 	int		(*sao_cmp)(const void *, const void *);
 	void		(*sao_dtor)(void *);
-	boolean_t	(*sao_fetch)(void *);
+	bool		(*sao_fetch)(void *);
 	void		(*sao_evict)(void *);
 } sarc_ops_t;
 
@@ -97,13 +102,14 @@ typedef struct sarc_ops {
  * actual size of the cache will be 2c instead of c.
  */
 extern void sarc_noevict(void *);
-extern boolean_t sarc_nofetch(void *);
+extern bool sarc_nofetch(void *);
 
 /*
  * int sarc_create(sarcp, c, hsize, ops, objsize, link_off, tag_off, km_flags)
  *
  * sarcp	Contains newly allocated sarc_t instance
  * c		Number of items the cache can hold
+ * hsize	The number of hash buckets
  * ops		The functions that operate on entry for hashing, comparison, etc
  * objsize	The size of each entry
  * link_off	The offset of sarc_link_t within each entry

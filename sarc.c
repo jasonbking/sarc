@@ -11,6 +11,7 @@
 
 /*
  * Copyright 2018, Joyent, Inc.
+ * Copyright 2026 RackTop Systems, Inc.
  */
 
 #include <sys/debug.h>
@@ -26,24 +27,32 @@
 #include <stdint.h>
 #endif
 
-/*
- * XXX: Until this code is integrated, it can be useful to be able to
- * build this on it's own for testing, etc. on PIs that predate when
- * the __unused macro was added.  If/once this code is integrated into
- * illumos-joyent, this check can be removed.
- */
-#ifndef __unused
-#define	__unused __attribute__((unused))
-#endif
-
 #ifdef _KERNEL
 #include <sys/kmem.h>
-#define	ZALLOC		kmem_zalloc
-#define	FREE		kmem_free
+static inline void *
+zalloc(size_t len, int flag)
+{
+	return (kmem_zalloc(len, flag));
+}
+
+static inline void
+xfree(void *p, size_t len)
+{
+	kmem_free(p, len);
+}
 #else
 #include <umem.h>
-#define	ZALLOC		umem_zalloc
-#define	FREE		umem_free
+static inline void *
+zalloc(size_t len, int flag)
+{
+	return (umem_zalloc(len, flag));
+}
+
+static inline void
+xfree(void *p, size_t len)
+{
+	umem_free(p, len);
+}
 #endif
 
 /*
@@ -79,10 +88,10 @@ sarc_noevict(void *entry __unused)
 {
 }
 
-boolean_t
+bool
 sarc_nofetch(void *entry __unused)
 {
-	return (B_TRUE);
+	return (true);
 }
 
 int
@@ -103,7 +112,7 @@ sarc_create(sarc_t **sp, size_t c, size_t hsize, const sarc_ops_t *ops,
 	if (uadd_overflow(sizeof (*sarc), len, &len))
 		return (EINVAL);
 
-	if ((sarc = ZALLOC(len, kmflags)) == NULL)
+	if ((sarc = zalloc(len, kmflags)) == NULL)
 		return (ENOMEM);
 
 	sarc->sarc_ops = *ops;
@@ -161,7 +170,7 @@ sarc_destroy(sarc_t *s)
 		}
 	}
 
-	FREE(s, len);
+	xfree(s, len);
 }
 
 static void
@@ -217,7 +226,7 @@ sarc_add(sarc_t *s, sarc_link_t *lp, sarc_flag_t which)
  * from_gmfu == (xt in B2)
  */
 static void
-sarc_evict(sarc_t *s, boolean_t from_gmfu)
+sarc_evict(sarc_t *s, bool from_gmfu)
 {
 	sarc_link_t *lp;
 	sarc_flag_t dst;
@@ -291,14 +300,14 @@ sarc_insert(sarc_t *s, void *obj)
 	if (mru_total == s->sarc_c) {
 		if (s->sarc_list[SARC_MRU].sal_len < s->sarc_c) {
 			evict_lp = sarc_lru_remove(s, SARC_GMRU);
-			sarc_evict(s, B_FALSE);
+			sarc_evict(s, false);
 		} else {
 			evict_lp = sarc_lru_remove(s, SARC_MRU);
 		}
 	} else if ((mru_total < s->sarc_c) &&
 	    (mru_total + mfu_total >= s->sarc_c)) {
 		evict_lp = sarc_lru_remove(s, SARC_GMFU);
-		sarc_evict(s, B_FALSE);
+		sarc_evict(s, false);
 	}
 
 	if (evict_lp != NULL) {
@@ -321,8 +330,8 @@ sarc_lookup(sarc_t *s, const void *tp)
 	sarc_list_t *src;
 	void *obj;
 	size_t gmfu_len, gmru_len, ratio;
-	boolean_t from_ghost = B_FALSE;
-	boolean_t from_gmfu = B_FALSE;
+	bool from_ghost = false;
+	bool from_gmfu = false;
 
 	if ((lp = sarc_hash_lookup(s, tp, NULL)) == NULL)
 		return (NULL);
@@ -345,7 +354,7 @@ sarc_lookup(sarc_t *s, const void *tp)
 		 * is, so we cannot return early.
 		 */
 	case SARC_MRU:
-		from_ghost = B_FALSE;
+		from_ghost = false;
 		break;
 	case SARC_GMRU:
 		/*
@@ -355,7 +364,7 @@ sarc_lookup(sarc_t *s, const void *tp)
 		if ((ratio = gmfu_len / gmru_len) == 0)
 			ratio = 1;
 		s->sarc_p = MIN(s->sarc_p + ratio, s->sarc_c);
-		from_ghost = B_TRUE;
+		from_ghost = true;
 		break;
 	case SARC_GMFU:
 		/*
@@ -365,8 +374,8 @@ sarc_lookup(sarc_t *s, const void *tp)
 		if ((ratio = gmru_len / gmfu_len) == 0)
 			ratio = 1;
 		s->sarc_p = (s->sarc_p >= ratio) ? s->sarc_p - ratio : 0;
-		from_ghost = B_TRUE;
-		from_gmfu = B_TRUE;
+		from_ghost = true;
+		from_gmfu = true;
 		break;
 	}
 
@@ -406,7 +415,7 @@ sarc_lookup(sarc_t *s, const void *tp)
  * B_TRUE if it was able to successfully resurrect an item, B_FALSE
  * otherwise.
  */
-static boolean_t
+static bool
 sarc_resurrect(sarc_t *s, sarc_flag_t which)
 {
 	sarc_list_t *ghost_list, *dst;
@@ -423,16 +432,16 @@ sarc_resurrect(sarc_t *s, sarc_flag_t which)
 		ghost_list = &s->sarc_list[SARC_GMFU];
 		break;
 	default:
-		return (B_FALSE);
+		return (false);
 	}
 	if (ghost_list->sal_len == 0)
-		return (B_FALSE);
+		return (false);
 
 	exghost = list_remove_head(&ghost_list->sal_list);
 	if (!s->sarc_ops.sao_fetch(link_to_obj(s, exghost))) {
 		/* If we cannot fetch for some reason, just put it back */
 		list_insert_head(&ghost_list->sal_list, exghost);
-		return (B_FALSE);
+		return (false);
 	}
 	ghost_list->sal_len--;
 
@@ -441,7 +450,7 @@ sarc_resurrect(sarc_t *s, sarc_flag_t which)
 	list_insert_tail(&dst->sal_list, exghost);
 	dst->sal_len++;
 
-	return (B_TRUE);
+	return (true);
 }
 
 void

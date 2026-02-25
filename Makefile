@@ -6,7 +6,7 @@ CFLAGS = -g -std=c99
 CC = gcc
 LDFLAGS = -lumem
 
-CTFCONVERT = /ws/smartos-live/projects/illumos/usr/src/cmd/ctfconvert/ctfconvert
+CTFCONVERT = ctfconvert
 
 sarc-test: $(OBJS)
 	$(CC) -g -o $@ $(CFLAGS) $(OBJS) $(LDFLAGS)
