@@ -55,34 +55,6 @@ xfree(void *p, size_t len)
 }
 #endif
 
-/*
- * The *_overflow functions mimic the gcc/clang intrinsic functions.  Once
- * we are using a newer compiler version to that includes these as intrisnics,
- * these can be replaced with those versions.
- */
-static int
-uadd_overflow(const size_t a, const size_t b, size_t *sump)
-{
-	*sump = a + b;
-	if (*sump < a || *sump < b)
-		return (1);
-	return (0);
-}
-
-#define	MUL_NO_OVERFLOW ((size_t)1 << (sizeof (size_t) * 4))
-
-static int
-umul_overflow(const size_t a, const size_t b, size_t *cp)
-{
-	*cp = a * b;
-
-	if ((a >= MUL_NO_OVERFLOW || b >= MUL_NO_OVERFLOW) &&
-	    a != 0 && b != 0 && SIZE_MAX / a < b)
-		return (1);
-
-	return (0);
-}
-
 void
 sarc_noevict(void *entry __unused)
 {
@@ -106,11 +78,11 @@ sarc_create(sarc_t **sp, size_t c, size_t hsize, const sarc_ops_t *ops,
 	if (c < SARC_MIN_C)
 		return (EINVAL);
 
-	/* XXX: Maybe return EOVERFLOW instead? */
-	if (umul_overflow(sizeof (sarc_list_t), hsize, &len))
-		return (EINVAL);
-	if (uadd_overflow(sizeof (*sarc), len, &len))
-		return (EINVAL);
+	/* len = sizeof (sarc_list_t) * hsize + sizeof (*sarc) */
+	if (__builtin_umull_overflow(sizeof (sarc_list_t), hsize, &len))
+		return (EOVERFLOW);
+	if (__builtin_uaddl_overflow(sizeof (*sarc), len, &len))
+		return (EOVERFLOW);
 
 	if ((sarc = zalloc(len, kmflags)) == NULL)
 		return (ENOMEM);
@@ -540,7 +512,7 @@ sarc_adjust_c(sarc_t *s, size_t new_c)
 	 * cache is a somewhat disruptive operation in that it can lead to a
 	 * potentially large amount of cache eviction.
 	 */
-	if (umul_overflow(s->sarc_p, new_c, &new_p))
+	if (__builtin_umull_overflow(s->sarc_p, new_c, &new_p))
 		return (EOVERFLOW);
 	new_p /= s->sarc_c;
 	mfu_tgt_len = new_c - new_p;
